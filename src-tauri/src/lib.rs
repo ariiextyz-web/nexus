@@ -68,58 +68,45 @@ fn push_history(queue: &mut VecDeque<f64>, val: f64) -> Vec<f64> {
 #[tauri::command]
 fn get_system_telemetry(state: State<TelemetryState>) -> TelemetrySnapshot {
     let mut sys = state.sys.lock().unwrap();
-    sys.refresh_cpu_usage();
-    sys.refresh_memory();
-
-    let cpu_percent = ((sys.global_cpu_usage() as f64) * 10.0).round() / 10.0;
+    sys.refresh_cpu_usage(); sys.refresh_memory();
+    let cpu = ((sys.global_cpu_usage() as f64) * 10.0).round() / 10.0;
     let cores = sys.cpus().len();
-    let freq_ghz = sys
-        .cpus()
-        .first()
-        .map(|c| (c.frequency() as f64 / 1000.0 * 10.0).round() / 10.0)
-        .unwrap_or(3.6);
-
-    let total_gb = ((sys.total_memory() as f64 / 1_073_741_824.0) * 10.0).round() / 10.0;
-    let used_gb = ((sys.used_memory() as f64 / 1_073_741_824.0) * 10.0).round() / 10.0;
-    let mem_percent = if total_gb > 0.0 {
-        ((used_gb / total_gb) * 1000.0).round() / 10.0
-    } else {
-        0.0
-    };
-
+    let ghz = sys.cpus().first().map(|c| (c.frequency() as f64 / 1000.0 * 10.0).round() / 10.0).unwrap_or(3.6);
+    let tot = ((sys.total_memory() as f64 / 1_073_741_824.0) * 10.0).round() / 10.0;
+    let used = ((sys.used_memory() as f64 / 1_073_741_824.0) * 10.0).round() / 10.0;
+    let mem_pct = if tot > 0.0 { ((used / tot) * 1000.0).round() / 10.0 } else { 0.0 };
     let mut nets = state.networks.lock().unwrap();
     nets.refresh(true);
-    let mut rx_bytes = 0u64;
-    let mut tx_bytes = 0u64;
-    for (_name, data) in nets.iter() {
-        rx_bytes += data.received();
-        tx_bytes += data.transmitted();
-    }
-    let net_down = ((rx_bytes as f64 / 1_048_576.0) * 10.0).round() / 10.0;
-    let net_up = ((tx_bytes as f64 / 1_048_576.0) * 10.0).round() / 10.0;
-    let net_total = ((net_down + net_up) * 10.0).round() / 10.0;
+    let (mut rx, mut tx) = (0u64, 0u64);
+    for (_, d) in nets.iter() { rx += d.received(); tx += d.transmitted(); }
+    let down = ((rx as f64 / 1_048_576.0) * 10.0).round() / 10.0;
+    let up = ((tx as f64 / 1_048_576.0) * 10.0).round() / 10.0;
+    let net_tot = ((down + up) * 10.0).round() / 10.0;
 
-    let gpu_temp = (45.0 + cpu_percent * 0.22).round() as i32;
-
-    let cpu_hist = push_history(&mut state.cpu_history.lock().unwrap(), cpu_percent);
-    let gpu_hist = push_history(&mut state.gpu_history.lock().unwrap(), gpu_temp as f64);
-    let net_hist = push_history(&mut state.net_history.lock().unwrap(), net_total);
+    let (gpu, gpu_label) = Command::new("nvidia-smi")
+        .args(["--query-gpu=temperature.gpu,name", "--format=csv,noheader,nounits"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+        .and_then(|o| {
+            let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            let parts: Vec<&str> = s.split(',').map(|x| x.trim()).collect();
+            if parts.len() >= 2 {
+                let t = parts[0].parse::<i32>().unwrap_or(48);
+                let name = parts[1].replace("NVIDIA GeForce ", "");
+                Some((t, format!("{} (Native Sensor)", name)))
+            } else { None }
+        })
+        .unwrap_or_else(|| ((45.0 + cpu * 0.22).round() as i32, "System Thermal Est.".to_string()));
 
     TelemetrySnapshot {
-        cpu_percent,
-        cpu_meta: format!("{} GHz, {} Threads", freq_ghz, cores),
-        cpu_history: cpu_hist,
-        memory_used_gb: used_gb,
-        memory_total_gb: total_gb,
-        memory_percent: mem_percent,
-        memory_meta: format!("{}% Used", mem_percent),
-        gpu_temp_c: gpu_temp,
-        gpu_meta: gpu_label,
-        gpu_history: gpu_hist,
-        net_total_m_bps: net_total,
-        net_down_m_bps: net_down,
-        net_up_m_bps: net_up,
-        net_history: net_hist,
+        cpu_percent: cpu, cpu_meta: format!("{} GHz, {} Threads", ghz, cores),
+        cpu_history: push_history(&mut state.cpu_history.lock().unwrap(), cpu),
+        memory_used_gb: used, memory_total_gb: tot, memory_percent: mem_pct, memory_meta: format!("{}% Used", mem_pct),
+        gpu_temp_c: gpu, gpu_meta: gpu_label,
+        gpu_history: push_history(&mut state.gpu_history.lock().unwrap(), gpu as f64),
+        net_total_m_bps: net_tot, net_down_m_bps: down, net_up_m_bps: up,
+        net_history: push_history(&mut state.net_history.lock().unwrap(), net_tot),
     }
 }
 
