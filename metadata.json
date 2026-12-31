@@ -1,0 +1,6 @@
+{
+  "name": "NEXUS",
+  "description": "Windows 11 desktop utility dashboard and command launcher designed for Tauri v2 with a frosted obsidian glass interface.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
