@@ -114,7 +114,7 @@ fn get_system_telemetry(state: State<TelemetryState>) -> TelemetrySnapshot {
         memory_percent: mem_percent,
         memory_meta: format!("{}% Used", mem_percent),
         gpu_temp_c: gpu_temp,
-        gpu_meta: "System Thermal Est.".to_string(),
+        gpu_meta: gpu_label,
         gpu_history: gpu_hist,
         net_total_m_bps: net_total,
         net_down_m_bps: net_down,
